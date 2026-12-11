@@ -4,15 +4,14 @@
   "blind": 0,
   "checked": 48,
   "flipped": 0,
-  "hit": 11,
-  "last_heartbeat_utc": "2026-12-11T09:11:01Z",
-  "last_scan_utc": "2026-12-11T09:10:29Z",
-  "prev_gap_hours": 31.2,
+  "hit": 10,
+  "last_heartbeat_utc": "2026-12-11T10:59:13Z",
+  "last_scan_utc": "2026-12-11T10:58:39Z",
+  "prev_gap_hours": 1.8,
   "repos": 72,
-  "tg_result": "sent"
+  "tg_result": "no_alerts"
  },
  "alerts": {
-  "jardanlau2020/1cehost::Auto Renew": "3",
   "jardanlau2020/1ifecycle_aut0_renew_de1ivery::ACLClouds Auto Renew": "3",
   "jardanlau2020/1ifecycle_aut0_renew_de1ivery::MonkeyBytes Auto Renew": "3",
   "jardanlau2020/ACLClouds::Zampto 自动续期 (ACLClouds 仓)": "1,3",
