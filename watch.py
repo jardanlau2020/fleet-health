@@ -428,14 +428,19 @@ def main():
     tg_token = os.environ.get("TG_BOT_TOKEN", "")
     tg_chat = os.environ.get("TG_CHAT_ID", "")
     payload = self_alerts + [format_alert(d) for d in flipped]
+    tg_result = "no_alerts"
     if payload:
         if not tg_chat:
             print("TG_SKIPPED: no chat_id")     # 跳过发送，本轮照样成功
+            tg_result = "skipped_no_chat"
         elif not tg_token:
             print("TG_SKIPPED: no bot_token")
+            tg_result = "skipped_no_token"
         else:
             r = send_telegram(tg_token, tg_chat, "🩺 fleet-health\n\n" + "\n\n".join(payload))
             print("tg:", r.get("ok"), r.get("result", {}).get("message_id"))
+            tg_result = "sent" if r.get("ok") else "send_failed"
+    print(f"tg_result={tg_result} flipped={len(flipped)} self_alerts={len(self_alerts)}")
 
     new_state = {
         "_meta": {
@@ -447,6 +452,8 @@ def main():
             "blind": len(blind),
             "auth_errors": len(_AUTH_ERRORS),
             "prev_gap_hours": gap_h,
+            "tg_result": tg_result,
+            "flipped": len(flipped),
         },
         "alerts": cur_sig,
     }
