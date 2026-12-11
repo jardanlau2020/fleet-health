@@ -37,6 +37,7 @@ _AUTH_ERRORS = []          # PAT 401/403 的记录，用来判「巡检自瞎」
 _PERIOD_CACHE = {}
 _LAST_CALL = [0.0]
 THROTTLE_S = 0.12          # 次级限流靠节流躲，不靠重试硬撞
+SUBDAILY_FLOOR_MIN = 720   # sub-daily 且样本不足时的宽限地板（12h）：不拿声明周期当宽限
 
 
 def iso_now():
@@ -212,12 +213,17 @@ def check_workflow(repo, wf, token, now):
 
     # 判单个 workflow 必须打 /actions/workflows/{id}/runs。
     # 打 /repos/{r}/actions/runs 会把旁边 workflow 的绿勾借给红的。
-    runs, _ = api(f"{API}/repos/{repo['full_name']}/actions/workflows/{wf['id']}"
-                  f"/runs?per_page=20", token)
-    runs = (runs or {}).get("workflow_runs", [])
-    sched = newest_schedule_runs(runs)
-    detail["last_any_at"] = runs[0]["created_at"] if runs else None
-    detail["last_any_event"] = runs[0]["event"] if runs else None
+    # 2026-12-11：原来 per_page=20 混所有 event —— 有外部 dispatch 补触发的 workflow
+    # （1cehost 每小时一发）会把 20 条窗口占满，schedule 样本被挤到 <3 个，
+    # 自校准中位失效 → 回落到声明周期 → 假警。改成按 event 各自拉。
+    sched, _ = api(f"{API}/repos/{repo['full_name']}/actions/workflows/{wf['id']}"
+                   f"/runs?event=schedule&per_page=100", token)
+    sched = (sched or {}).get("workflow_runs", [])
+    anyruns, _ = api(f"{API}/repos/{repo['full_name']}/actions/workflows/{wf['id']}"
+                     f"/runs?per_page=1", token)
+    anyruns = (anyruns or {}).get("workflow_runs", [])
+    detail["last_any_at"] = anyruns[0]["created_at"] if anyruns else None
+    detail["last_any_event"] = anyruns[0]["event"] if anyruns else None
 
     streak = 0
     for r in sched:
@@ -241,12 +247,16 @@ def check_workflow(repo, wf, token, now):
             a = parse_iso(sched[i]["created_at"])
             b = parse_iso(sched[i + 1]["created_at"])
             gaps.append((a - b).total_seconds() / 60)
-        gaps = [g for g in gaps if g > 0]
+        gaps = [g for g in gaps if g > 0][:20]      # 只取最新 20 个间隔，别让半年历史拉偏中位
         detail["observed_median_min"] = int(sorted(gaps)[len(gaps) // 2]) if len(gaps) >= 3 else None
         eff = detail["period_min"]
         if detail["observed_median_min"]:
             eff = max(eff or 0, detail["observed_median_min"])
-            detail["effective_period_min"] = eff
+        elif eff and eff < 1440:
+            # 样本不足（<3 个间隔）且是 sub-daily：用 12h 地板，不拿声明周期当宽限。
+            # GitHub 对 sub-daily 是压缩执行，声明 60m 实测 10–15h，按 60m 判必假警。
+            eff = max(eff, SUBDAILY_FLOOR_MIN)
+        detail["effective_period_min"] = eff
         if eff:
             age_min = (now - last_dt).total_seconds() / 60
             ratio = age_min / eff
@@ -259,9 +269,10 @@ def check_workflow(repo, wf, token, now):
             detail["missed_periods"] = "NEVER_SCHEDULED"
 
     # ③ 单独命中，但还有别的触发方式在跑 → 降级 WARN 并带上事实（不判生死）
-    if verdicts == ["3"] and detail.get("last_any_at") and detail["effective_period_min"]:
+    any_grace = detail["effective_period_min"] or detail["period_min"] or 0
+    if verdicts == ["3"] and detail.get("last_any_at") and any_grace:
         la = parse_iso(detail["last_any_at"])
-        if (now - la).total_seconds() / 60 <= 1.5 * detail["effective_period_min"]:
+        if (now - la).total_seconds() / 60 <= 1.5 * any_grace:
             detail["severity"] = "WARN"
             detail["fact"] = (f'schedule 触发已停，但 {detail["last_any_event"]} '
                               f'在 {detail["last_any_at"]} 仍在跑')
