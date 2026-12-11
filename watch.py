@@ -1,0 +1,422 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+fleet-health · 只读巡检器
+
+cron 解析与「应触发」判定移植自 abhishekshree/cronkeeper (MIT License)
+  https://github.com/abhishekshree/cronkeeper  src/watch.py
+  原始函数: parse_cron_field / cron_matches / expected_fire
+本文件相对上游改了四处（其余判据逻辑未动）：
+  1. main() 由「只扫本仓 .github/workflows/*.yml」改为「按 GitHub API 遍历账号下全部仓」
+  2. 补 Telegram 分支 sendTelegram()（上游只有 Slack / Discord）
+  3. 新增 state 持久化去重（上游注释自认 "alerts repeat every run while broken"）
+  4. 窗口计算改为调用方按 1.5×cron 周期判定，函数保留上游签名
+
+判据三条（大D 2026-12-11 定案），命中任一即告警：
+  ① state != active
+  ② 最近连续 2 轮 conclusion == failure
+  ③ now - 最后一次 run > 1.5 × cron 周期   （只算 schedule，手动 dispatch 不算）
+"""
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+API = "https://api.github.com"
+UA = "fleet-health/1.0"
+FAIL_CONCLUSIONS = ("failure", "timed_out", "startup_failure")
+
+
+# ───────────────────────── 上游内核（cronkeeper, MIT） ─────────────────────────
+def parse_cron_field(field, lo, hi):
+    out = set()
+    for part in field.split(","):
+        part = part.strip()
+        step = 1
+        if "/" in part:
+            base, _, s = part.partition("/")
+            step = int(s)
+            part = base
+        if part == "*":
+            start, end = lo, hi
+        elif "-" in part:
+            a, _, b = part.partition("-")
+            start, end = int(a), int(b)
+        else:
+            out.add(int(part))
+            continue
+        out.update(range(start, end + 1, step))
+    return out
+
+
+def cron_matches(cron, dt):
+    f = cron.split()
+    if len(f) != 5:
+        return False
+    mins = parse_cron_field(f[0], 0, 59)
+    hours = parse_cron_field(f[1], 0, 23)
+    doms = parse_cron_field(f[2], 1, 31)
+    mons = parse_cron_field(f[3], 1, 12)
+    dows = parse_cron_field(f[4], 0, 6)
+    if dt.minute not in mins or dt.hour not in hours or dt.month not in mons:
+        return False
+    # cron 语义: dom 与 dow 是 OR（除非两者都受限，实际也是 OR）
+    dom_ok = dt.day in doms
+    dow_ok = ((dt.weekday() + 1) % 7) in dows or 7 in dows
+    if f[2] == "*" and f[4] == "*":
+        return True
+    if f[2] == "*":
+        return dow_ok
+    if f[4] == "*":
+        return dom_ok
+    return dom_ok or dow_ok
+
+
+def cron_period_minutes(cron, horizon_days=400):
+    """相邻两次触发的间隔（分钟）。年为周期也能算（horizon 400 天）。"""
+    if cron in _PERIOD_CACHE:
+        return _PERIOD_CACHE[cron]
+    t = datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc)
+    first = None
+    end = t + timedelta(days=horizon_days)
+    res = None
+    while t <= end:
+        if cron_matches(cron, t):
+            if first is None:
+                first = t
+            else:
+                res = int((t - first).total_seconds() // 60)
+                break
+        t += timedelta(minutes=1)
+    _PERIOD_CACHE[cron] = res
+    return res
+
+
+_PERIOD_CACHE = {}
+# ───────────────────────── 上游内核结束 ─────────────────────────
+
+
+_LAST_CALL = [0.0]
+THROTTLE_S = 0.12  # 次级限流靠节流躲，不靠重试硬撞
+
+
+def api(url, token, retries=2):
+    for i in range(retries):
+        gap = time.time() - _LAST_CALL[0]
+        if gap < THROTTLE_S:
+            time.sleep(THROTTLE_S - gap)
+        _LAST_CALL[0] = time.time()
+        req = urllib.request.Request(url, headers={
+            "Authorization": "Bearer " + token,
+            "Accept": "application/vnd.github+json",
+            "User-Agent": UA,
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.loads(r.read().decode("utf-8")), dict(r.headers)
+        except urllib.error.HTTPError as e:
+            body = ""
+            try:
+                body = e.read().decode("utf-8", "replace")[:200]
+            except Exception:
+                pass
+            # 只有「真的配额打穿」才重试；PAT 没覆盖的仓 403 重试 100 次也不会通
+            lvl = e.headers.get("X-RateLimit-Remaining")
+            if e.code == 429 or (e.code == 403 and lvl == "0"):
+                if i < retries - 1:
+                    time.sleep(8 * (i + 1))
+                    continue
+            if e.code in (403, 404):
+                return None, {"error": f"HTTP {e.code} {body}"}
+            raise
+    return None, {}
+
+
+def raw(url, retries=2):
+    for i in range(retries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.read().decode("utf-8", "replace")
+        except Exception:
+            if i < retries - 1:
+                time.sleep(2)
+    return None
+
+
+def list_repos(token):
+    out, page = [], 1
+    while True:
+        data, _ = api(f"{API}/user/repos?per_page=100&page={page}"
+                      f"&affiliation=owner&sort=updated", token)
+        if not data:
+            break
+        out.extend(data)
+        if len(data) < 100:
+            break
+        page += 1
+    return out
+
+
+def extract_crons(text):
+    """只认 on.schedule 段里的 cron，别把注释里的样例算进来。"""
+    import re
+    crons, in_sched = [], False
+    for line in text.splitlines():
+        if re.match(r"^\s*on\s*:", line):
+            in_sched = False
+            continue
+        if re.match(r"^\s*schedule\s*:", line):
+            in_sched = True
+            continue
+        if in_sched:
+            m = re.match(r"^\s*-\s*cron\s*:\s*['\"]?([^'\"#\n]+)", line)
+            if m:
+                crons.append(m.group(1).strip())
+            elif re.match(r"^\s*\w+\s*:", line):
+                in_sched = False
+    return crons
+
+
+def newest_schedule_runs(runs, n=5):
+    return [r for r in runs if r.get("event") == "schedule"][:n]
+
+
+def check_workflow(repo, wf, token, now):
+    """返回 (verdicts, detail)。verdicts 是命中的判据编号列表。"""
+    detail = {"repo": repo["full_name"], "workflow": wf["name"], "id": wf["id"],
+              "state": wf.get("state"), "crons": [], "period_min": None,
+              "last_run_at": None, "last_conclusion": None, "fail_streak": 0,
+              "missed_periods": None}
+    verdicts = []
+
+    if wf.get("state") != "active":
+        verdicts.append("1")
+
+    # cron
+    text = raw(f"https://raw.githubusercontent.com/{repo['full_name']}/"
+               f"{repo['default_branch']}/{wf['path']}")
+    detail["crons"] = extract_crons(text) if text else []
+    periods = [p for p in (cron_period_minutes(c) for c in detail["crons"]) if p]
+    detail["period_min"] = min(periods) if periods else None
+    if not detail["crons"]:
+        detail["crons_note"] = "NO_CRON_PARSED"
+
+    # runs（按 workflow 拉，绝不按仓拉——全仓列表会把别的 workflow 的绿勾借过来）
+    runs, _ = api(f"{API}/repos/{repo['full_name']}/actions/workflows/{wf['id']}"
+                  f"/runs?per_page=20", token)
+    runs = (runs or {}).get("workflow_runs", [])
+    sched = newest_schedule_runs(runs)
+    detail["last_any_at"] = runs[0]["created_at"] if runs else None
+    detail["last_any_event"] = runs[0]["event"] if runs else None
+
+    streak = 0
+    for r in sched:
+        if r.get("conclusion") in FAIL_CONCLUSIONS:
+            streak += 1
+        else:
+            break
+    detail["fail_streak"] = streak
+    if streak >= 2:
+        verdicts.append("2")
+
+    if sched:
+        last = sched[0]
+        detail["last_run_at"] = last["created_at"]
+        detail["last_conclusion"] = last.get("conclusion")
+        last_dt = datetime.strptime(last["created_at"], "%Y-%m-%dT%H:%M:%SZ") \
+            .replace(tzinfo=timezone.utc)
+        # GitHub 对 sub-daily cron 是压缩执行的（实测 17 * * * * 约 9–11h 才跑一次）。
+        # 所以宽限不能用声明周期，必须用这条 workflow 自己的历史间隔中位数自校准。
+        gaps = []
+        for i in range(len(sched) - 1):
+            a = datetime.strptime(sched[i]["created_at"], "%Y-%m-%dT%H:%M:%SZ")
+            b = datetime.strptime(sched[i + 1]["created_at"], "%Y-%m-%dT%H:%M:%SZ")
+            gaps.append((a - b).total_seconds() / 60)
+        gaps = [g for g in gaps if g > 0]
+        detail["observed_median_min"] = int(sorted(gaps)[len(gaps) // 2]) if len(gaps) >= 3 else None
+        eff = detail["period_min"]
+        if detail["observed_median_min"]:
+            eff = max(eff or 0, detail["observed_median_min"])
+            detail["effective_period_min"] = eff
+        if eff:
+            age_min = (now - last_dt).total_seconds() / 60
+            ratio = age_min / eff
+            detail["missed_periods"] = round(ratio, 2)
+            if ratio > 1.5:
+                verdicts.append("3")
+    else:
+        # 文件里解析出 cron、却一次 schedule run 都没有：fork 未启用 / 排程被删 / 从未触发
+        if detail["crons"]:
+            verdicts.append("3")
+            detail["missed_periods"] = "NEVER_SCHEDULED"
+    # ③ 单独命中，但还有别的触发方式在跑 → 降级为 WARN 并带上事实（不判生死）
+    if verdicts == ["3"] and detail.get("last_any_at") and detail["period_min"]:
+        la = datetime.strptime(detail["last_any_at"], "%Y-%m-%dT%H:%M:%SZ") \
+            .replace(tzinfo=timezone.utc)
+        if (now - la).total_seconds() / 60 <= 1.5 * detail["period_min"]:
+            detail["severity"] = "WARN"
+            detail["fact"] = (f'schedule 触发已停，但 {detail["last_any_event"]} '
+                              f'在 {detail["last_any_at"]} 仍在跑')
+    return verdicts, detail
+
+
+def format_alert(d):
+    v = d["verdicts"]
+    bits = []
+    if "1" in v:
+        bits.append(f'state={d["state"]}')
+    if "2" in v:
+        bits.append(f'连败{d["fail_streak"]}轮')
+    if "3" in v:
+        mp = d["missed_periods"]
+        if mp == "NEVER_SCHEDULED":
+            bits.append("有 cron 但 0 次 schedule run")
+        else:
+            bits.append(f'超 {mp}× 周期没跑（周期 {d["period_min"]}m）')
+    cron = ",".join(d["crons"]) or "?"
+    last = d["last_run_at"] or "从未"
+    icon = "🟡" if d.get("severity") == "WARN" else "🔴"
+    fact = ("\n   ↳ " + d["fact"]) if d.get("fact") else ""
+    return (f'{icon} {d["repo"]} / {d["workflow"]}\n'
+            f'   {" · ".join(bits)}\n'
+            f'   cron={cron}  最后 schedule run={last} ({d["last_conclusion"]})\n'
+            f'   https://github.com/{d["repo"]}/actions/workflows/{d["id"]}{fact}')
+
+
+def send_telegram(token, chat_id, text):
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    data = urllib.parse.urlencode({
+        "chat_id": chat_id, "text": text, "disable_web_page_preview": "true"
+    }).encode()
+    req = urllib.request.Request(url, data=data,
+                                 headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def load_state(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def main():
+    dry = "--dry-run" in sys.argv
+    token = os.environ.get("GH_PAT") or os.environ.get("GITHUB_TOKEN") or ""
+    if not token:
+        print("FATAL: GH_PAT / GITHUB_TOKEN 未设置", file=sys.stderr)
+        return 2
+
+    ws = os.path.dirname(os.path.abspath(__file__))
+    cfg_path = os.path.join(ws, "repos.json")
+    cfg = {}
+    if os.path.exists(cfg_path):
+        with open(cfg_path, encoding="utf-8") as f:
+            cfg = json.load(f)
+    ignore = {x.lower() for x in cfg.get("ignore", [])}
+    manual_only = {x.lower() for x in cfg.get("manual_only", [])}
+    scope = {x.lower() for x in cfg.get("repos", [])}
+
+    def norm(full, name):
+        """忽略表按短仓名比对，避免 full_name 前缀写错就整条 ignore 失效。"""
+        return f'{full.split("/")[-1]}::{name}'.lower()
+
+    now = datetime.now(timezone.utc)
+    state_path = os.path.join(ws, ".fleet-state.json")
+    state = load_state(state_path)
+    new_state = {}
+
+    repos = list_repos(token)
+    print(f"[{now.isoformat()}] 仓 {len(repos)} 个 · dry_run={dry}")
+
+    alerts, checked, skipped, blind = [], 0, [], []
+    for repo in repos:
+        short = repo["full_name"].split("/")[-1].lower()
+        if scope and short not in scope:
+            continue
+        if repo.get("archived") and f'{repo["full_name"]}/*'.lower() in ignore:
+            skipped.append(repo["full_name"] + " (archived, ignored)")
+            continue
+        try:
+            wfs, meta = api(f'{API}/repos/{repo["full_name"]}/actions/workflows?per_page=100', token)
+        except Exception as e:
+            blind.append(f'{repo["full_name"]}: {type(e).__name__}')
+            continue
+        if not wfs:
+            err = (meta or {}).get("error", "")
+            # 404 = 仓里没有 Actions；403 = PAT 没覆盖，两种情况都不是故障，但要留痕
+            if "403" in err:
+                blind.append(f'{repo["full_name"]}: {err}')
+            continue
+        for wf in wfs.get("workflows", []):
+            key = f'{repo["full_name"]}::{wf["name"]}'
+            nkey = norm(repo["full_name"], wf["name"])
+            if nkey in ignore:
+                continue
+            if nkey in manual_only:
+                skipped.append(key + " (manual_only)")
+                continue
+            try:
+                if repo.get("archived"):
+                    d = {"repo": repo["full_name"], "workflow": wf["name"], "id": wf["id"],
+                         "state": wf.get("state"), "crons": [], "period_min": None,
+                         "last_run_at": None, "last_conclusion": None,
+                         "fail_streak": 0, "missed_periods": None, "verdicts": ["1"]}
+                    alerts.append(d)
+                    checked += 1
+                    continue
+                v, d = check_workflow(repo, wf, token, now)
+            except Exception as e:
+                blind.append(f'{key}: {type(e).__name__} {e}')
+                continue
+            checked += 1
+            if v:
+                d["verdicts"] = v
+                alerts.append(d)
+
+    print(f"检查 {checked} 条 workflow · 命中 {len(alerts)} 条")
+    if skipped:
+        print(f"跳过 {len(skipped)}: " + "; ".join(skipped[:5]))
+    if blind:
+        print(f"看不见 {len(blind)}: " + "; ".join(blind[:5]))
+    print("=" * 78)
+    for d in alerts:
+        print(format_alert(d))
+        print("-" * 78)
+
+    # 只在状态翻转时推：告警集合与上次比对
+    cur_sig = {f'{d["repo"]}::{d["workflow"]}': ",".join(sorted(d["verdicts"]))
+               for d in alerts}
+    flipped = [d for d in alerts if state.get(f'{d["repo"]}::{d["workflow"]}') != cur_sig[
+        f'{d["repo"]}::{d["workflow"]}']]
+    for d in alerts:
+        new_state[f'{d["repo"]}::{d["workflow"]}'] = cur_sig[f'{d["repo"]}::{d["workflow"]}']
+    print(f"状态翻转(需推送) {len(flipped)} 条")
+
+    if dry:
+        print("[dry-run] 不推送、不写 state")
+        return 0
+
+    tg_token = os.environ.get("TG_BOT_TOKEN", "")
+    tg_chat = os.environ.get("TG_CHAT_ID", "")
+    if flipped and tg_token and tg_chat:
+        body = "\n\n".join(format_alert(d) for d in flipped)
+        r = send_telegram(tg_token, tg_chat, "🩺 fleet-health\n\n" + body)
+        print("tg:", r.get("ok"), r.get("result", {}).get("message_id"))
+    elif flipped:
+        print("WARN: 有告警但 TG_BOT_TOKEN/TG_CHAT_ID 缺失，未推送")
+
+    with open(state_path, "w", encoding="utf-8") as f:
+        json.dump(new_state, f, ensure_ascii=False, indent=1, sort_keys=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
