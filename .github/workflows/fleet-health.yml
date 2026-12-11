@@ -1,0 +1,58 @@
+name: fleet-health
+
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: fleet-health
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 只读巡检
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          if [ -z "$GH_PAT" ]; then
+            echo "SKIP: 未配置 GH_PAT，巡检无法跨仓只读。本 job 仅验证 wiring。"
+            python -c "import sys;print('python ok', sys.version)"
+            exit 0
+          fi
+          python watch.py
+
+      - name: 落盘去重状态
+        run: |
+          if [ -f .fleet-state.json ] && ! git diff --quiet .fleet-state.json 2>/dev/null; then
+            git config user.name  "fleet-health"
+            git config user.email "fleet-health@users.noreply.github.com"
+            git add .fleet-state.json
+            git commit -m "state: $(date -u +%FT%TZ)"
+            git push
+          else
+            echo "state 无变化，不提交"
+          fi
+
+      # 上游现成做法，防止 GitHub 因仓 60 天不活跃自动停掉本仓 schedule。
+      # 注意它的生效前提：本 workflow 本身还能被触发（被停时它自己也跑不了）。
+      - name: Keepalive（liskin/gh-workflow-keepalive）
+        if: always()
+        uses: liskin/gh-workflow-keepalive@master
+        with:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
