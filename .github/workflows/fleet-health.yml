@@ -39,10 +39,10 @@ jobs:
 
       - name: 落盘去重状态
         run: |
-          if [ -f .fleet-state.json ] && ! git diff --quiet .fleet-state.json 2>/dev/null; then
+          git add -A .fleet-state.json
+          if ! git diff --cached --quiet; then
             git config user.name  "fleet-health"
             git config user.email "fleet-health@users.noreply.github.com"
-            git add .fleet-state.json
             git commit -m "state: $(date -u +%FT%TZ)"
             git push
           else
@@ -53,6 +53,7 @@ jobs:
       # 注意它的生效前提：本 workflow 本身还能被触发（被停时它自己也跑不了）。
       - name: Keepalive（liskin/gh-workflow-keepalive）
         if: always()
-        uses: liskin/gh-workflow-keepalive@master
+        continue-on-error: true
+        uses: liskin/gh-workflow-keepalive@v1
         with:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
