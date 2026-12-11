@@ -64,3 +64,15 @@ cron 解析与「应触发」判定移植自 **abhishekshree/cronkeeper**（MIT�
   那是台账的活。需要时在告警里附注，不自己判断。
 - 判单个 workflow 必须打 `/actions/workflows/{id}/runs`。
   打 `/repos/{r}/actions/runs` 拿全仓混排列表，会把旁边 workflow 的绿勾借给红的。
+
+## 验收口径（2026-12-11 改日级）
+
+**「每天至少扫到一次」，不再承诺每小时。** GitHub 对 hourly cron 压缩执行，实测中位 9.1–15.2h；
+写「每小时」等于埋一条必然违背的承诺。判断它活着看 .fleet-state.json 的 _meta.last_scan_utc。
+
+外部反向心跳约定见 HEARTBEAT.md：VPS 侧读 _meta.last_heartbeat_utc（或最近 run 的
+created_at），超过 24h 未更新即报「GitHub 巡检失联」。
+
+_meta.tg_result 记录本轮通知去向：sent / skipped_no_chat / skipped_no_token / 
+o_alerts。
+缺 TG_CHAT_ID 时跳过发送，**run 仍然成功**——巡检本身有价值（state 落盘），不该被通知端拖垮。
