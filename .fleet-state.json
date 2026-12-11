@@ -2,17 +2,17 @@
  "_meta": {
   "auth_errors": 0,
   "blind": 0,
-  "checked": 48,
-  "flipped": 0,
+  "checked": 46,
+  "flipped": 1,
   "hit": 11,
-  "last_heartbeat_utc": "2026-12-11T11:50:57Z",
-  "last_scan_utc": "2026-12-11T11:50:18Z",
-  "prev_gap_hours": 0.2,
-  "repos": 72,
-  "tg_result": "no_alerts"
+  "last_heartbeat_utc": "2026-12-11T18:21:19Z",
+  "last_scan_utc": "2026-12-11T18:20:16Z",
+  "prev_gap_hours": 6.5,
+  "repos": 71,
+  "tg_result": "sent"
  },
  "alerts": {
-  "jardanlau2020/1cehost::Auto Renew": "3",
+  "jardanlau2020/0penw0r1dvps-watchd0g::Openworld VPS Renew": "2",
   "jardanlau2020/1ifecycle_aut0_renew_de1ivery::ACLClouds Auto Renew": "3",
   "jardanlau2020/1ifecycle_aut0_renew_de1ivery::MonkeyBytes Auto Renew": "3",
   "jardanlau2020/ACLClouds::Zampto 自动续期 (ACLClouds 仓)": "1,3",
