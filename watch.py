@@ -157,6 +157,21 @@ def raw(url, retries=2):
     return None
 
 
+def self_last_run_at(token):
+    """本巡检 workflow 最近一次 run 的 created_at —— 自检对账用。
+
+    state 只有巡检自己写，测试脚本 plant 一个旧时间就能造出「已 N 小时没跑」的假自检。
+    GitHub 侧的 run 记录骗不了人：先看它，矛盾时只打印不告警。
+    """
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    wf = os.environ.get("FLEET_WF_FILE", "fleet-health.yml")
+    if not repo:
+        return None
+    data, _ = api(f'{API}/repos/{repo}/actions/workflows/{wf}/runs?per_page=1', token)
+    runs = (data or {}).get("workflow_runs", [])
+    return runs[0]["created_at"] if runs else None
+
+
 def list_repos(token):
     out, page = [], 1
     while True:
@@ -351,14 +366,28 @@ def main():
                    else prev_raw) if isinstance(prev_raw, dict) else {}
 
     # ③-自检：上一轮到现在超过 24h → 本轮第一条就是「巡检自己没跑」
+    # 2026-12-11：只用 state 里的 last_scan_utc 单点判自杀 —— 测试脚本 plant 一个旧时间
+    # 就造出「已 31.2 小时没跑」的假自检。改为先与 GitHub 对账：
+    #   本 workflow 最近一次 run 也在 24h 内 → state 陈旧，只打印 SELF_CHECK_OK，不告警；
+    #   只有 GitHub 侧同样 >24h（或拿不到、无法对账）才真告警。
     self_alerts = []
     gap_h = None
     if prev_meta.get("last_scan_utc"):
         gap_h = round((now - parse_iso(prev_meta["last_scan_utc"])).total_seconds() / 3600, 1)
         if gap_h > 24:
-            self_alerts.append(f"🔴 巡检自己已 {gap_h} 小时没跑\n"
-                               f"   上轮扫描 {prev_meta['last_scan_utc']}，本轮 {started}\n"
-                               f"   原因：GitHub schedule 压缩执行，hourly 实测 9–15h 才跑一次")
+            gh_last = self_last_run_at(token)
+            gh_gap_h = (round((now - parse_iso(gh_last)).total_seconds() / 3600, 1)
+                        if gh_last else None)
+            if gh_gap_h is not None and gh_gap_h <= 24:
+                print(f"SELF_CHECK_OK: state 说已 {gap_h}h 没跑，但 GitHub 侧最近一次 run "
+                      f"{gh_last}（{gh_gap_h}h 前）→ state 陈旧，不告警")
+            else:
+                side = (f"GitHub 侧最近一次 run {gh_last}（{gh_gap_h}h 前）" if gh_last
+                        else "GitHub 侧拿不到本次 workflow 的 run 记录，无法对账")
+                self_alerts.append(f"🔴 巡检自己已 {gap_h} 小时没跑\n"
+                                   f"   上轮扫描 {prev_meta['last_scan_utc']}，本轮 {started}\n"
+                                   f"   {side}\n"
+                                   f"   原因：GitHub schedule 压缩执行，hourly 实测 9–15h 才跑一次")
 
     repos = list_repos(token)
     print(f"[{started}] 仓 {len(repos)} 个 · dry_run={dry}")
