@@ -1,0 +1,36 @@
+{
+  "_note": "fleet-health 巡检配置。repos = 巡检范围；manual_only = 有意无 schedule 的 workflow（不能按 cron 窗口判）；ignore = 已知退役/一次性，永不告警。",
+  "repos": [
+    "1cehost",
+    "orihost-renew",
+    "h0stship-renew-01",
+    "h0stship-renew-02",
+    "coalbyte-renew",
+    "Auto-Renew-Bothosting",
+    "Aut0-Renew-B0th0sting02",
+    "0penw0r1dvps-watchd0g",
+    "zampt0-renewa1",
+    "ACLClouds",
+    "1ifecycle_aut0_renew_de1ivery",
+    "Auto-Renew-MWS",
+    "katabump-renew",
+    "freesub",
+    "hiddify-next",
+    "video_vip",
+    "CF-Workers-docker.io",
+    "0pt1kl1nk-k33p4l1v3",
+    "fridaydev"
+  ],
+  "manual_only": [
+    "1ifecycle_aut0_renew_de1ivery::Weirdhost Auto Renew"
+  ],
+  "ignore": [
+    "Aut0-Renew-B0th0sting02::Capture Renew API (one-off)",
+    "1ifecycle_aut0_renew_de1ivery::ACLClouds Session Renew",
+    "1ifecycle_aut0_renew_de1ivery::ACLClouds DOM Probe (read-only)",
+    "1ifecycle_aut0_renew_de1ivery::ACLClouds Traffic Diag",
+    "1ifecycle_aut0_renew_de1ivery::CF Probe (diagnostic)",
+    "h0stship-renew-01::登录页 Turnstile 探针",
+    "h0stship-renew-02::登录页 Turnstile 探针"
+  ]
+}
