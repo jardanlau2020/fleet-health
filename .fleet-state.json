@@ -3,13 +3,13 @@
   "auth_errors": 0,
   "blind": 0,
   "checked": 48,
-  "flipped": 1,
+  "flipped": 0,
   "hit": 11,
-  "last_heartbeat_utc": "2026-12-11T11:20:50Z",
-  "last_scan_utc": "2026-12-11T11:20:10Z",
-  "prev_gap_hours": 0.4,
+  "last_heartbeat_utc": "2026-12-11T11:40:35Z",
+  "last_scan_utc": "2026-12-11T11:40:04Z",
+  "prev_gap_hours": 0.3,
   "repos": 72,
-  "tg_result": "sent"
+  "tg_result": "no_alerts"
  },
  "alerts": {
   "jardanlau2020/1cehost::Auto Renew": "3",
