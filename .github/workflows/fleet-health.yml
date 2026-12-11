@@ -39,6 +39,10 @@ jobs:
 
       - name: 落盘去重状态
         run: |
+          if [ ! -f .fleet-state.json ]; then
+            echo "无 state 文件（本轮未跑巡检），跳过"
+            exit 0
+          fi
           git add -A .fleet-state.json
           if ! git diff --cached --quiet; then
             git config user.name  "fleet-health"
