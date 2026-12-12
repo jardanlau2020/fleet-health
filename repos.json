@@ -30,6 +30,7 @@
     "1ifecycle_aut0_renew_de1ivery::ACLClouds Traffic Diag",
     "1ifecycle_aut0_renew_de1ivery::CF Probe (diagnostic)",
     "h0stship-renew-01::登录页 Turnstile 探针",
-    "h0stship-renew-02::登录页 Turnstile 探针"
+    "h0stship-renew-02::登录页 Turnstile 探针",
+    "1ifecycle_aut0_renew_de1ivery::MonkeyBytes Auto Renew"
   ]
 }
