@@ -3,13 +3,13 @@
   "auth_errors": 0,
   "blind": 0,
   "checked": 46,
-  "flipped": 2,
+  "flipped": 0,
   "hit": 11,
-  "last_heartbeat_utc": "2026-12-12T00:21:07Z",
-  "last_scan_utc": "2026-12-12T00:20:10Z",
-  "prev_gap_hours": 6.0,
+  "last_heartbeat_utc": "2026-12-12T00:25:32Z",
+  "last_scan_utc": "2026-12-12T00:24:24Z",
+  "prev_gap_hours": 0.1,
   "repos": 71,
-  "tg_result": "sent"
+  "tg_result": "no_alerts"
  },
  "alerts": {
   "jardanlau2020/0penw0r1dvps-watchd0g::Openworld VPS Renew": "2",
