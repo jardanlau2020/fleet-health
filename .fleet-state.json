@@ -3,13 +3,13 @@
   "auth_errors": 0,
   "blind": 0,
   "checked": 45,
-  "flipped": 1,
+  "flipped": 0,
   "hit": 8,
-  "last_heartbeat_utc": "2026-12-13T06:21:10Z",
-  "last_scan_utc": "2026-12-13T06:20:19Z",
-  "prev_gap_hours": 6.0,
+  "last_heartbeat_utc": "2026-12-13T06:22:53Z",
+  "last_scan_utc": "2026-12-13T06:22:15Z",
+  "prev_gap_hours": 0.0,
   "repos": 72,
-  "tg_result": "sent"
+  "tg_result": "no_alerts"
  },
  "alerts": {
   "jardanlau2020/1ifecycle_aut0_renew_de1ivery::ACLClouds Auto Renew": "3",
