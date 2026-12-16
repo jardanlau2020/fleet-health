@@ -2,18 +2,16 @@
  "_meta": {
   "auth_errors": 0,
   "blind": 0,
-  "checked": 46,
-  "flipped": 2,
-  "hit": 10,
-  "last_heartbeat_utc": "2026-12-16T06:21:03Z",
-  "last_scan_utc": "2026-12-16T06:20:18Z",
-  "prev_gap_hours": 2.1,
-  "repos": 73,
-  "tg_result": "sent"
+  "checked": 43,
+  "flipped": 0,
+  "hit": 8,
+  "last_heartbeat_utc": "2026-12-16T12:21:01Z",
+  "last_scan_utc": "2026-12-16T12:20:10Z",
+  "prev_gap_hours": 6.0,
+  "repos": 72,
+  "tg_result": "no_alerts"
  },
  "alerts": {
-  "jardanlau2020/0penw0r1dvps-watchd0g::Openworld VPS Renew": "1,2",
-  "jardanlau2020/0penw0r1dvps-watchd0g::Probe hCaptcha (B 方案第一轮)": "1",
   "jardanlau2020/1ifecycle_aut0_renew_de1ivery::ACLClouds Auto Renew": "3",
   "jardanlau2020/ACLClouds::Zampto 自动续期 (ACLClouds 仓)": "1,3",
   "jardanlau2020/Auto-Renew-MWS::Auto Renew MWS": "3",
