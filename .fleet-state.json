@@ -5,9 +5,9 @@
   "checked": 43,
   "flipped": 0,
   "hit": 7,
-  "last_heartbeat_utc": "2026-12-17T10:54:20Z",
-  "last_scan_utc": "2026-12-17T10:53:38Z",
-  "prev_gap_hours": 4.6,
+  "last_heartbeat_utc": "2026-12-17T12:21:02Z",
+  "last_scan_utc": "2026-12-17T12:20:09Z",
+  "prev_gap_hours": 1.4,
   "repos": 72,
   "tg_result": "no_alerts"
  },
