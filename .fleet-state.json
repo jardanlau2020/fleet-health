@@ -3,23 +3,28 @@
   "auth_errors": 0,
   "blind": 0,
   "checked": 43,
-  "flipped": 2,
+  "flipped": 0,
+  "green_summary": false,
   "hit": 9,
-  "last_heartbeat_utc": "2026-12-18T08:02:48Z",
-  "last_scan_utc": "2026-12-18T08:01:55Z",
-  "prev_gap_hours": 1.7,
+  "last_green_summary_date": null,
+  "last_green_summary_utc": null,
+  "last_heartbeat_utc": "2026-12-18T08:14:11Z",
+  "last_scan_utc": "2026-12-18T08:13:26Z",
+  "prev_gap_hours": 0.2,
+  "recovered": 0,
   "repos": 72,
-  "tg_result": "sent"
+  "tg_msg_ids": [],
+  "tg_result": "no_alerts"
  },
  "alerts": {
-  "jardanlau2020/1ifecycle_aut0_renew_de1ivery::ACLClouds Auto Renew": "3",
-  "jardanlau2020/ACLClouds::Zampto 自动续期 (ACLClouds 仓)": "1,3",
-  "jardanlau2020/Aut0-Renew-B0th0sting02::Auto Renew Bot-hosting": "2",
-  "jardanlau2020/Auto-Renew-Bothosting::Auto Renew Bot-hosting": "2",
-  "jardanlau2020/Auto-Renew-MWS::Auto Renew MWS": "3",
-  "jardanlau2020/freesub::Update Subscriptions": "3",
-  "jardanlau2020/hiddify-next::Windows Store Sync": "1,2,3",
-  "jardanlau2020/katabump-renew::Katabump Auto Renew": "3",
-  "jardanlau2020/zampt0-renewa1::Zampto 自动续期": "1,2,3"
+  "jardanlau2020/1ifecycle_aut0_renew_de1ivery::ACLClouds Auto Renew": "W:3",
+  "jardanlau2020/ACLClouds::Zampto 自动续期 (ACLClouds 仓)": "R:1,3",
+  "jardanlau2020/Aut0-Renew-B0th0sting02::Auto Renew Bot-hosting": "W:2",
+  "jardanlau2020/Auto-Renew-Bothosting::Auto Renew Bot-hosting": "W:2",
+  "jardanlau2020/Auto-Renew-MWS::Auto Renew MWS": "R:3",
+  "jardanlau2020/freesub::Update Subscriptions": "R:3",
+  "jardanlau2020/hiddify-next::Windows Store Sync": "R:1,2,3",
+  "jardanlau2020/katabump-renew::Katabump Auto Renew": "R:3",
+  "jardanlau2020/zampt0-renewa1::Zampto 自动续期": "R:1,2,3"
  }
 }
